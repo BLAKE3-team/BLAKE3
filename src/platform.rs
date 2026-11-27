@@ -400,6 +400,44 @@ impl Platform {
         // Assumed to be safe if the "wasm32_simd" feature is on.
         Some(Self::WASM32_SIMD)
     }
+
+    #[cfg(test)]
+    #[allow(unreachable_code)]
+    pub fn all_supported() -> impl Iterator<Item = Self> {
+        let mut all = arrayvec::ArrayVec::<_, 5>::new();
+        all.push(Platform::Portable);
+        #[cfg(miri)]
+        {
+            return all.into_iter();
+        }
+        #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+        {
+            if sse2_detected() {
+                all.push(Platform::SSE2);
+            }
+            if sse41_detected() {
+                all.push(Platform::SSE41);
+            }
+            if avx2_detected() {
+                all.push(Platform::AVX2);
+            }
+            #[cfg(blake3_avx512_ffi)]
+            {
+                if avx512_detected() {
+                    all.push(Platform::AVX512);
+                }
+            }
+        }
+        #[cfg(blake3_neon)]
+        {
+            all.push(Platform::NEON);
+        }
+        #[cfg(blake3_wasm32_simd)]
+        {
+            all.push(Platform::WASM32_SIMD);
+        }
+        all.into_iter()
+    }
 }
 
 // Note that AVX-512 is divided into multiple featuresets, and we use two of
