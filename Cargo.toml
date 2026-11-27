@@ -127,6 +127,7 @@ cpufeatures = "0.3.0"
 [dev-dependencies]
 hmac = "0.13.0"
 hex = "0.4.2"
+libc = "0.2"
 page_size = "0.6.0"
 rand = "0.10.0"
 chacha20 = "0.10.0"
@@ -134,6 +135,9 @@ reference_impl = { path = "./reference_impl" }
 tempfile = "3.8.0"
 serde_json = "1.0.107"
 ciborium = "0.2.2"
+
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Memory"] }
 
 [build-dependencies]
 cc = "1.1.12"

@@ -1119,3 +1119,156 @@ fn test_xof_many_rounds_down() {
         }
     }
 }
+
+/// Use a guard page to test that assembly implementations don't over-read. This is intended to
+/// catch bugs like https://github.com/BLAKE3-team/BLAKE3/issues/598.
+#[cfg(all(feature = "std", target_arch = "x86_64", not(miri)))]
+mod guard_page {
+    use super::*;
+    use crate::platform::MAX_SIMD_DEGREE;
+    use core::array;
+    use core::ffi::c_void;
+
+    struct BufferWithGuardPage {
+        mapping: *mut c_void,
+        len: usize,
+    }
+
+    impl BufferWithGuardPage {
+        fn new(min_len: usize) -> Self {
+            let page_size = page_size::get();
+            // Make sure there's space to round up and also add a guard page.
+            assert!(min_len < (isize::MAX as usize - 2 * page_size));
+            // Round up to a full page.
+            let mut len = min_len;
+            if len % page_size != 0 {
+                len += page_size - (len % page_size);
+            }
+            unsafe {
+                let mapping = sys::allocate_with_guard_page(len);
+                mapping.write_bytes(0, len);
+                Self { mapping, len }
+            }
+        }
+    }
+
+    impl Drop for BufferWithGuardPage {
+        fn drop(&mut self) {
+            unsafe { sys::free_with_guard_page(self.mapping, self.len) }
+        }
+    }
+
+    impl core::ops::Deref for BufferWithGuardPage {
+        type Target = [u8];
+
+        fn deref(&self) -> &[u8] {
+            unsafe { core::slice::from_raw_parts(self.mapping.cast::<u8>(), self.len) }
+        }
+    }
+
+    impl core::ops::DerefMut for BufferWithGuardPage {
+        fn deref_mut(&mut self) -> &mut [u8] {
+            unsafe { core::slice::from_raw_parts_mut(self.mapping.cast::<u8>(), self.len) }
+        }
+    }
+
+    #[cfg(not(windows))]
+    mod sys {
+        use super::*;
+
+        pub unsafe fn allocate_with_guard_page(len: usize) -> *mut c_void {
+            let page_size = page_size::get();
+            assert_eq!(len % page_size, 0);
+            unsafe {
+                // Allocate pages.
+                let mapping = libc::mmap(
+                    core::ptr::null_mut(),
+                    len + page_size, // account for the guard page
+                    libc::PROT_READ | libc::PROT_WRITE,
+                    libc::MAP_PRIVATE | libc::MAP_ANON,
+                    -1,
+                    0,
+                );
+                assert_ne!(mapping, libc::MAP_FAILED);
+                // Configure the guard page.
+                let guard_page = mapping.add(len);
+                assert_eq!(libc::mprotect(guard_page, page_size, libc::PROT_NONE), 0);
+                mapping
+            }
+        }
+
+        pub unsafe fn free_with_guard_page(mapping: *mut c_void, len: usize) {
+            let map_len = len + page_size::get(); // account for the guard page
+            assert_eq!(unsafe { libc::munmap(mapping, map_len) }, 0);
+        }
+    }
+
+    #[cfg(windows)]
+    mod sys {
+        use super::*;
+
+        use windows_sys::Win32::System::Memory::{
+            MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_NOACCESS, PAGE_READWRITE, VirtualAlloc,
+            VirtualFree, VirtualProtect,
+        };
+
+        pub unsafe fn allocate_with_guard_page(len: usize) -> *mut c_void {
+            let page_size = page_size::get();
+            assert_eq!(len % page_size, 0);
+            unsafe {
+                // Allocate pages.
+                let mapping = VirtualAlloc(
+                    core::ptr::null(),
+                    len + page_size, // account for the guard page
+                    MEM_RESERVE | MEM_COMMIT,
+                    PAGE_READWRITE,
+                );
+                assert!(!mapping.is_null());
+                // Configure the guard page.
+                let guard_page = mapping.add(len);
+                let mut _old = 0;
+                assert_ne!(
+                    VirtualProtect(guard_page.cast(), page_size, PAGE_NOACCESS, &mut _old),
+                    0
+                );
+                mapping
+            }
+        }
+
+        pub unsafe fn free_with_guard_page(mapping: *mut c_void, _len: usize) {
+            assert_ne!(unsafe { VirtualFree(mapping, 0, MEM_RELEASE) }, 0);
+        }
+    }
+
+    /// Allocate inputs right before guard pages, so that any over-reads crash the test process.
+    /// This is intended to catch bugs like https://github.com/BLAKE3-team/BLAKE3/issues/598.
+    #[test]
+    fn test_hash_many_with_guard_page() {
+        let buffers: [BufferWithGuardPage; MAX_SIMD_DEGREE] =
+            array::from_fn(|_| BufferWithGuardPage::new(BLOCK_LEN));
+        // The buffers over-allocate to hit page boundaries. Take input slices from the end of
+        // them, right before the guard pages.
+        let inputs: [&[u8; BLOCK_LEN]; MAX_SIMD_DEGREE] = array::from_fn(|i| {
+            let buffer = &buffers[i];
+            buffer[buffer.len() - BLOCK_LEN..].try_into().unwrap()
+        });
+        for platform in crate::platform::Platform::all_supported() {
+            // Use different counts of inputs, to exercise all the different fallback codepaths.
+            for count in 0..=inputs.len() {
+                // We're not worried about the outputs. All this test cares about is that we don't
+                // crash here.
+                let mut _output = [0; MAX_SIMD_DEGREE * OUT_LEN];
+                platform.hash_many(
+                    &inputs[..count],
+                    &TEST_KEY_WORDS,
+                    0,
+                    IncrementCounter::Yes,
+                    crate::KEYED_HASH,
+                    crate::CHUNK_START,
+                    crate::CHUNK_END,
+                    &mut _output,
+                );
+            }
+        }
+    }
+}
