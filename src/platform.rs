@@ -212,6 +212,14 @@ impl Platform {
         flags_end: u8,
         out: &mut [u8],
     ) {
+        // In practice this function is only ever called with N = BLOCK_LEN or N = CHUNK_LEN.
+        // However, it's technically public (but hidden) for benchmarks, and it's a safe function,
+        // so we need to handle weird values. For example, some of the assembly implementations
+        // will over-read in the N = 0 case. N is a const generic, so for normal callers these
+        // asserts get compiled out.
+        assert_ne!(N, 0);
+        assert_eq!(N % BLOCK_LEN, 0);
+
         match self {
             Platform::Portable => portable::hash_many(
                 inputs,
