@@ -137,7 +137,7 @@ serde_json = "1.0.107"
 ciborium = "0.2.2"
 
 [target.'cfg(windows)'.dev-dependencies]
-windows-sys = { version = "0.61", features = ["Win32_System_Memory"] }
+windows-sys = { version = "0.101.0", features = ["Win32_System_Memory"] }
 
 [build-dependencies]
 cc = "1.1.12"
