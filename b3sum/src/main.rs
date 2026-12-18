@@ -499,12 +499,30 @@ fn check_one_checkfile(path: &Path, args: &Args, files_failed: &mut u64) -> anyh
         bufreader = io::BufReader::new(&mut file);
     }
     let mut line = String::new();
+    let mut lines_read = 0u64;
     loop {
         line.clear();
         let n = bufreader.read_line(&mut line)?;
         if n == 0 {
+            if lines_read == 0 {
+                // An empty checkfile verifies nothing, so succeeding here
+                // would silently treat a truncated or misdirected
+                // checkfile as a passing check. Fail like coreutils'
+                // `sha256sum --check` does.
+                let display_path = if path == Path::new("-") {
+                    "'standard input'".to_string()
+                } else {
+                    path.to_string_lossy().into_owned()
+                };
+                eprintln!(
+                    "{}: {}: no properly formatted checksum lines found",
+                    NAME, display_path
+                );
+                *files_failed = files_failed.saturating_add(1);
+            }
             return Ok(());
         }
+        lines_read += 1;
         // check_one_line() prints errors and turns them into a success=false
         // return, so it doesn't return a Result.
         let success = check_one_line(&line, args);

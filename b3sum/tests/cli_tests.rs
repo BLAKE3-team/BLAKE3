@@ -656,6 +656,50 @@ fn test_check_invalid_characters() {
 }
 
 #[test]
+fn test_check_empty_checkfile() {
+    // An empty checkfile verifies nothing and must fail, matching
+    // coreutils' `sha256sum --check`, rather than exiting 0 silently.
+    let dir = tempfile::tempdir().unwrap();
+    let checkfile_path = dir.path().join("empty_checkfile");
+    fs::write(&checkfile_path, b"").unwrap();
+
+    // Empty checkfile passed as a file argument.
+    let output = cmd!(b3sum_exe(), "--check", &checkfile_path)
+        .stdout_capture()
+        .stderr_capture()
+        .unchecked()
+        .run()
+        .unwrap();
+    let stdout = std::str::from_utf8(&output.stdout).unwrap();
+    let stderr = std::str::from_utf8(&output.stderr).unwrap();
+    let expected_stderr = format!(
+        "b3sum: {}: no properly formatted checksum lines found\n\
+         b3sum: WARNING: 1 computed checksum did NOT match\n",
+        checkfile_path.to_string_lossy()
+    );
+    assert!(!output.status.success());
+    assert_eq!("", stdout);
+    assert_eq!(expected_stderr, stderr);
+
+    // Empty checkfile on stdin.
+    let output = cmd!(b3sum_exe(), "--check")
+        .stdin_bytes("")
+        .stdout_capture()
+        .stderr_capture()
+        .unchecked()
+        .run()
+        .unwrap();
+    let stdout = std::str::from_utf8(&output.stdout).unwrap();
+    let stderr = std::str::from_utf8(&output.stderr).unwrap();
+    let expected_stderr = "\
+        b3sum: 'standard input': no properly formatted checksum lines found\n\
+        b3sum: WARNING: 1 computed checksum did NOT match\n";
+    assert!(!output.status.success());
+    assert_eq!("", stdout);
+    assert_eq!(expected_stderr, stderr);
+}
+
+#[test]
 fn test_globbing() {
     // On Unix, globbing is provided by the shell. On Windows, globbing is
     // provided by us, using the `wild` crate.
