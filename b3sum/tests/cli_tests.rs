@@ -582,6 +582,52 @@ fn test_check() {
 }
 
 #[test]
+fn test_check_double_space_in_path() {
+    // Paths containing "  " (the separator of the untagged format) and ") = " (the separator of
+    // the tagged format) need to be checkable, in both formats.
+    let hash = blake3::hash(b"foo").to_hex();
+    let names = ["a  b", "x   y", "p) = q", "r  ) = s"];
+    for tagged in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        for name in names {
+            fs::write(dir.path().join(name), b"foo").unwrap();
+        }
+        let mut args = Vec::from(names);
+        if tagged {
+            args.push("--tag");
+        }
+        let output = cmd(b3sum_exe(), args)
+            .dir(dir.path())
+            .stdout_capture()
+            .run()
+            .unwrap();
+        let checkfile = std::str::from_utf8(&output.stdout).unwrap();
+        let expected_checkfile: String = names
+            .iter()
+            .map(|name| match tagged {
+                true => format!("BLAKE3 ({name}) = {hash}\n"),
+                false => format!("{hash}  {name}\n"),
+            })
+            .collect();
+        assert_eq!(expected_checkfile, checkfile);
+
+        let output = cmd!(b3sum_exe(), "--check")
+            .stdin_bytes(checkfile.as_bytes())
+            .dir(dir.path())
+            .stdout_capture()
+            .stderr_capture()
+            .run()
+            .unwrap();
+        let stdout = std::str::from_utf8(&output.stdout).unwrap();
+        let stderr = std::str::from_utf8(&output.stderr).unwrap();
+        let expected_check_output: String =
+            names.iter().map(|name| format!("{name}: OK\n")).collect();
+        assert_eq!(expected_check_output, stdout);
+        assert_eq!("", stderr);
+    }
+}
+
+#[test]
 fn test_check_invalid_characters() {
     // Check that a null character in the path fails.
     let output = cmd!(b3sum_exe(), "--check")

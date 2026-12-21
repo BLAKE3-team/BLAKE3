@@ -149,6 +149,51 @@ fn test_parse_check_line() {
     assert_eq!(file_string, "foo) = bar");
     assert_eq!(file_path, Path::new("foo) = bar"));
 
+    // untagged separator "  " in the file name of a tagged line
+    let crate::ParsedCheckLine {
+        file_string,
+        is_escaped,
+        file_path,
+        expected_hash,
+    } = crate::parse_check_line(
+        "BLAKE3 (foo  bar) = 4949494949494949494949494949494949494949494949494949494949494949",
+    )
+    .unwrap();
+    assert_eq!(expected_hash, blake3::Hash::from([0x49; 32]));
+    assert!(!is_escaped);
+    assert_eq!(file_string, "foo  bar");
+    assert_eq!(file_path, Path::new("foo  bar"));
+
+    // escaped, tagged, and "  " in the file name
+    let crate::ParsedCheckLine {
+        file_string,
+        is_escaped,
+        file_path,
+        expected_hash,
+    } = crate::parse_check_line(
+        "\\BLAKE3 (fo\\n  o) = 4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a",
+    )
+    .unwrap();
+    assert_eq!(expected_hash, blake3::Hash::from([0x4a; 32]));
+    assert!(is_escaped);
+    assert_eq!(file_string, "fo\\n  o");
+    assert_eq!(file_path, Path::new("fo\n  o"));
+
+    // an untagged line whose file name looks like a tagged line
+    let crate::ParsedCheckLine {
+        file_string,
+        is_escaped,
+        file_path,
+        expected_hash,
+    } = crate::parse_check_line(
+        "4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b  BLAKE3 (foo) = bar",
+    )
+    .unwrap();
+    assert_eq!(expected_hash, blake3::Hash::from([0x4b; 32]));
+    assert!(!is_escaped);
+    assert_eq!(file_string, "BLAKE3 (foo) = bar");
+    assert_eq!(file_path, Path::new("BLAKE3 (foo) = bar"));
+
     // =========================
     // ===== Failure Cases =====
     // =========================
