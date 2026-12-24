@@ -181,6 +181,10 @@ fn test_parse_check_line() {
     // non-ASCII hex
     crate::parse_check_line("你好, 我叫杰克. 认识你很高兴. 要不要吃个香蕉?  foo").unwrap_err();
 
+    // valid hex followed by a non-ASCII character, 64 bytes but only 63 characters
+    crate::parse_check_line("00000000000000000000000000000000000000000000000000000000000000é  foo")
+        .unwrap_err();
+
     // invalid escape sequence
     crate::parse_check_line(
         "\\0000000000000000000000000000000000000000000000000000000000000000  fo\\o",
