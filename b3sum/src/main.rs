@@ -267,14 +267,14 @@ fn filepath_to_string(filepath: &Path) -> FilepathString {
     }
 }
 
-fn hex_half_byte(c: char) -> anyhow::Result<u8> {
+fn hex_half_byte(b: u8) -> anyhow::Result<u8> {
     // The hex characters in the hash must be lowercase for now, though we
     // could support uppercase too if we wanted to.
-    if '0' <= c && c <= '9' {
-        return Ok(c as u8 - '0' as u8);
+    if b'0' <= b && b <= b'9' {
+        return Ok(b - b'0');
     }
-    if 'a' <= c && c <= 'f' {
-        return Ok(c as u8 - 'a' as u8 + 10);
+    if b'a' <= b && b <= b'f' {
+        return Ok(b - b'a' + 10);
     }
     bail!("Invalid hex");
 }
@@ -384,12 +384,13 @@ fn parse_check_line(mut line: &str) -> anyhow::Result<ParsedCheckLine> {
 
     // Decode the hex hash.
     ensure!(hash_hex.len() == 2 * blake3::OUT_LEN, "Invalid hash length");
-    let mut hex_chars = hash_hex.chars();
+    // Iterate over bytes rather than chars, because the length check above counts bytes.
+    let mut hex_bytes = hash_hex.bytes();
     let mut hash_bytes = [0; blake3::OUT_LEN];
     for byte in &mut hash_bytes {
-        let high_char = hex_chars.next().unwrap();
-        let low_char = hex_chars.next().unwrap();
-        *byte = 16 * hex_half_byte(high_char)? + hex_half_byte(low_char)?;
+        let high_byte = hex_bytes.next().unwrap();
+        let low_byte = hex_bytes.next().unwrap();
+        *byte = 16 * hex_half_byte(high_byte)? + hex_half_byte(low_byte)?;
     }
     let expected_hash: blake3::Hash = hash_bytes.into();
 
