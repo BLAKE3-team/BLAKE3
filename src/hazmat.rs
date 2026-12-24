@@ -612,6 +612,33 @@ mod test {
     }
 
     #[test]
+    fn test_reset_clears_input_offset() {
+        let mut input = [0; 3 * CHUNK_LEN];
+        crate::test::paint_test_input(&mut input);
+
+        let mut hasher = Hasher::new();
+        hasher
+            .set_input_offset(4 * CHUNK_LEN as u64)
+            .update(&input[..CHUNK_LEN]);
+        hasher.reset();
+        assert_eq!(hasher.count(), 0);
+
+        // Add one chunk at a time, so that a stale offset would merge the CV stack incorrectly.
+        for chunk in input.chunks(CHUNK_LEN) {
+            hasher.update(chunk);
+        }
+        assert_eq!(
+            hasher.finalize_non_root(),
+            Hasher::new().update(&input).finalize_non_root(),
+        );
+        assert_eq!(hasher.finalize(), crate::hash(&input));
+
+        // The offset can be set again after a reset.
+        hasher.reset();
+        hasher.set_input_offset(CHUNK_LEN as u64);
+    }
+
+    #[test]
     fn test_grouped_hash() {
         const MAX_CHUNKS: usize = (crate::test::TEST_CASES_MAX + 1) / CHUNK_LEN;
         let mut input_buf = [0; crate::test::TEST_CASES_MAX];
