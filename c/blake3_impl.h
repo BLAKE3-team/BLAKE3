@@ -97,12 +97,11 @@ static const uint8_t MSG_SCHEDULE[7][16] = {
     {11, 15, 5, 0, 1, 9, 8, 6, 14, 10, 2, 12, 3, 4, 7, 13},
 };
 
+#if !defined(__GNUC__) && !defined(__clang__)
 /* Find index of the highest set bit */
 /* x is assumed to be nonzero.       */
 static unsigned int highest_one(uint64_t x) {
-#if defined(__GNUC__) || defined(__clang__)
-  return 63 ^ (unsigned int)__builtin_clzll(x);
-#elif defined(_MSC_VER) && defined(IS_X86_64)
+#if defined(_MSC_VER) && defined(IS_X86_64)
   unsigned long index;
   _BitScanReverse64(&index, x);
   return index;
@@ -127,6 +126,7 @@ static unsigned int highest_one(uint64_t x) {
   return c;
 #endif
 }
+#endif
 
 // Count the number of 1 bits.
 INLINE unsigned int popcnt(uint64_t x) {
@@ -145,7 +145,11 @@ INLINE unsigned int popcnt(uint64_t x) {
 // Largest power of two less than or equal to x. As a special case, returns 1
 // when x is 0. 
 INLINE uint64_t round_down_to_power_of_2(uint64_t x) {
+#if defined(__GNUC__) || defined(__clang__)
+  return (1ULL << 63) >> (unsigned int)__builtin_clzll(x | 1ULL);
+#else
   return 1ULL << highest_one(x | 1);
+#endif
 }
 
 INLINE uint32_t counter_low(uint64_t counter) { return (uint32_t)counter; }
